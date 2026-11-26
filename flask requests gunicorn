@@ -76,5 +76,5 @@ def chat():
         'أنت yogo&ai الحَكَم الأعلى. احسم بين التقريرين وصغ القرار بدقة علمية 100% وأسلوب مرح مع مؤشر الجدوى العلمية في البداية بدون ذكر أسماء النماذج.')
     return jsonify({'reply': final or 'تعذر إتمام الجلسة، تأكد من المفاتيح.'})
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=int(os.environ.get('
+if __name__ == '__main__':       app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)))
+
