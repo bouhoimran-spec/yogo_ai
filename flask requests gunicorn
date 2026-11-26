@@ -1,0 +1,122 @@
+import os, requests
+from concurrent.futures import ThreadPoolExecutor
+from flask import Flask, request, jsonify, send_from_directory
+
+app = Flask(__name__, static_folder='.')
+OR_KEY = os.environ.get('OR_KEY', '')
+GEM_KEY = os.environ.get('GEM_KEY', '')
+ADMIN_EMAIL = 'bouhoimran@gmail.com'
+
+JUDGES = ['deepseek/deepseek-v4.1-flash-1017', 'z-ai/glm-5.3-flash', 'qwen/qwen3.8-27b']
+FREE_9 = [
+    'moonshotai/kimi-k2.6:free', 'nvidia/nemotron-3-ultra:free',
+    'nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3.5-lightning:free',
+    'particle-ai/particle-1:free', 'google/gemma-4-31b-it:free',
+    'deepseek/deepseek-r1:free', 'qwen/qwq-32b:free', 'meta-llama/llama-3.3-70b-instruct:free'
+]
+def ask_or(model, msgs, sys_p):
+    if not OR_KEY: return None
+    try:
+        u = 'https://openrouter.ai' + '/api/v1/chat/completions'
+        r = requests.post(u, headers={'Authorization': f'Bearer {OR_KEY}', 'Content-Type': 'application/json'},
+            json={'model': model, 'messages': [{'role': 'system', 'content': sys_p}] + msgs}, timeout=25)
+        return r.json().get('choices', [{}]).get('message', {}).get('content')
+    except: return None
+
+def ask_gem(model, parts, sys_p, search=True):
+    if not GEM_KEY: return None
+    try:
+        u = 'https://generativelanguage.googleapis.com' + f'/v1beta/models/{model}:generateContent?key={GEM_KEY}'
+        body = {'contents': [{'parts': parts}], 'systemInstruction': {'parts': [{'text': sys_p}]}}
+        if search: body['tools'] = [{'googleSearch': {}}]
+        r = requests.post(u, json=body, timeout=25)
+        return r.json()['candidates'][0]['content']['parts'][0]['text']
+    except: return None
+@app.route('/')
+def home():
+    return send_from_directory('.', 'index.html')
+
+@app.route('/api/chat', methods=['POST'])
+def chat():
+    d = request.json or {}
+    q = d.get('msg', '').strip()
+    img = d.get('img', '')
+    email = d.get('email', '').lower().strip()
+    mode = d.get('mode', 'chat')
+    hist = d.get('history', [])[-4:]
+    if not q and not img: return jsonify({'reply': 'اكتب سؤالك أو أرفق صورة.'})
+
+    parts = [{'text': q or 'حلل هذه الصورة بدقة علمية.'}]
+    if img: parts.append({'inlineData': {'mimeType': 'image/jpeg', 'data': img}})
+    if mode == 'flow':
+        sys = 'Write a highly detailed cinematic English video prompt for Google Flow/Veo. Output ONLY the English prompt.'
+        res = ask_gem('gemini-4-hydrogen', parts, sys, False) or ask_or('moonshotai/kimi-k2.6:free', [{'role': 'user', 'content': q}], sys)
+        return jsonify({'reply': res or 'تعذر توليد وصف الفيديو.'})
+
+    if email != ADMIN_EMAIL:
+        ans = ask_gem('gemini-4-hydrogen', parts, 'أنت yogo&ai، أجب بدقة ووضوح.') or ask_or('moonshotai/kimi-k2.6:free', hist + [{'role': 'user', 'content': q}], 'أنت yogo&ai.')
+        return jsonify({'reply': ans or 'المساعد المجاني مشغول حالياً، حاول مجدداً.'})
+
+    sys_pro = 'أنت عضو مجلس علمي وهندسي. استخدم البحث الحي والدقة الرياضية، وإذا طلب المستخدم براءة اختراع اكتب المطالبات (Claims) وجدول المواد.'
+    if mode == 'patent': sys_pro = 'أنت فاحص براءات اختراع دولي صارم. حلل الفكرة، اكشف الثغرات، واكتب المطالبات القانونية (Claims) وجدول المكونات.'
+    msgs = hist + [{'role': 'user', 'content': q}]
+    with ThreadPoolExecutor(max_workers=11) as ex:
+        f_or = [ex.submit(ask_or, m, msgs, sys_pro) for m in FREE_9]
+        f_g1 = ex.submit(ask_gem, 'gemini-4-hydrogen', parts, sys_pro, True)
+        f_g2 = ex.submit(ask_gem, 'gemini-3.5-flash-lite', parts, 'مدقق حقائق علمي ورياضي: لخص الصحيح.', True)
+        ops = [f.result() for f in f_or if f.result()] + [x for x in [f_g1.result(), f_g2.result()] if x]
+
+    ctx = f"السؤال: {q}\nآراء الأعضاء الـ 11:\n" + ("\n---\n".join(ops) or "لا يوجد")
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        j1 = ex.submit(ask_or, JUDGES[1], [{'role': 'user', 'content': ctx}], 'مدقق فيزيائي: احذف الأخطاء ولخص الصحيح.')
+        j2 = ex.submit(ask_or, JUDGES[2], [{'role': 'user', 'content': ctx}], 'مدقق رياضي وهندسي: اكشف الثغرات ولخص الأدق.')
+        r1, r2 = j1.result() or '', j2.result() or ''
+
+    final = ask_or(JUDGES[0], [{'role': 'user', 'content': f"السؤال: {q}\nتقرير1:\n{r1}\nتقرير2:\n{r2}"}],
+        'أنت yogo&ai الحَكَم الأعلى. احسم بين التقريرين وصغ القرار بدقة علمية 100% وأسلوب مرح مع مؤشر الجدوى العلمية في البداية بدون ذكر أسماء النماذج.')
+    return jsonify({'reply': final or 'تعذر إتمام الجلسة، تأكد من المفاتيح.'})
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)))
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>yogo&ai</title><style>
+:root{--bg:#040a12;--bg2:#081424;--card:rgba(13,27,46,.88);--line:rgba(245,158,11,.28);--gold:#f59e0b;--txt:#f1f5f9;--dim:#94a3b8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden}
+body{background:radial-gradient(circle at 50% 0%,#0c223d,var(--bg) 75%);color:var(--txt);font:15px/1.6 system-ui,sans-serif}
+button,input,textarea{font:inherit;color:inherit;border:0;background:none;outline:none}.hide{display:none!important}
+#app{position:fixed;inset:0;display:flex;flex-direction:column}
+#bar{height:54px;display:flex;align-items:center;gap:6px;padding:0 10px;background:rgba(8,20,36,.92);border-bottom:1px solid var(--line)}
+#bar h1{margin:0;font-size:17px;font-weight:900;flex:1;color:#fff}#badge{font-size:11px;padding:3px 8px;border-radius:20px;background:rgba(245,158,11,.15);color:var(--gold)}
+.ic{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;font-size:13px}
+#chat{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:92%;padding:11px 14px;border-radius:16px;font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+#login{position:fixed;inset:0;z-index:50;background:radial-gradient(circle at center,#0d2542,#040a12);display:grid;place-items:center;padding:20px;text-align:center}
+.lbox{max-width:360px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:28px 20px;backdrop-filter:blur(12px)}
+.logo{font-size:34px;font-weight:900;background:linear-gradient(135deg,#fff,#cbd5e1);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin:0}
+.sub{color:var(--dim);font-size:13px;margin:6px 0 22px}
+.gbtn{width:100%;padding:12px;border-radius:14px;background:linear-gradient(135deg,#d97706,#f59e0b);color:#000;font-weight:800;margin-bottom:10px}
+.vbtn{width:100%;padding:11px;border-radius:14px;border:1px solid var(--line);color:var(--txt);font-size:13px}
+#ginp{width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:#040a12;margin-bottom:10px;text-align:center}
+#prev{max-height:60px;border-radius:8px;margin:4px 10px;border:1px solid var(--gold)}
+</style></head><body>
+<div id="login"><div class="lbox"><h2 class="logo">yogo&ai</h2><p class="sub">مختبرك الذكي للاختراعات والفيزياء</p>
+<input id="ginp" placeholder="أدخل بريد Google لتفعيل المجلس"><button class="gbtn" id="gBtn">دخول الأعضاء والمجلس</button><button class="vbtn" id="vBtn">المتابعة كزائر (مجاني)</button></div></div>
+<div id="app" class="hide"><header id="bar"><h1>yogo&ai</h1><span id="badge">مجاني</span><button class="ic" id="spkBtn" title="قراءة صوتية">🔊</button><button class="ic" id="outBtn">🚪</button></header>
+.u{align-self:flex-start;background:linear-gradient(135deg,#b45309,#f59e0b);color:#000;font-weight:600}
+.a{align-self:flex-end;background:var(--card);border:1px solid var(--line)}
+.tools{display:flex;gap:6px;padding:6px 10px;background:var(--bg2);border-top:1px solid var(--line);overflow-x:auto}
+.tbtn{padding:5px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:11.5px;color:var(--gold);white-space:nowrap}
+#inbar{padding:8px 9px;background:var(--bg2);display:flex;gap:7px;align-items:flex-end}
+#inp{flex:1;min-height:42px;max-height:110px;padding:10px;border-radius:13px;border:1px solid var(--line);background:var(--card);resize:none}
+#send{width:44px;height:42px;border-radius:13px;background:linear-gradient(135deg,#d97706,#f59e0b);color:#000;font-weight:900}
+<main id="chat"></main><img id="prev" class="hide"><div class="tools"><label class="tbtn">📷 صورة<input type="file" id="imgIn" accept="image/*" hidden></label><button class="tbtn" id="patBtn">📜 براءة اختراع</button><button class="tbtn" id="flowBtn">🎬 فيديو Flow</button></div>
+<div id="inbar"><textarea id="inp" rows="1" placeholder="اكتب فكرتك أو سؤالك..."></textarea><button id="send">➤</button></div></div>
+<script>
+const $=s=>document.querySelector(s);let EM='',HIST=[],IMG='',LAST='';
+function start(e){EM=e;$('#login').classList.add('hide');$('#app').classList.remove('hide');$('#badge').textContent=e?'وضع المجلس':'وضع الزائر'}
+$('#gBtn').onclick=()=>{const e=$('#ginp').value.trim();if(e)start(e)};$('#vBtn').onclick=()=>start('');$('#outBtn').onclick=()=>location.reload();
+$('#imgIn').onchange=e=>{const f=e.target.files.item(0);if(!f)return;const r=new FileReader();r.onload=()=>{IMG=r.result.split(',').at(1);$('#prev').src=r.result;$('#prev').classList.remove('hide')};r.readAsDataURL(f)};
+$('#spkBtn').onclick=()=>{if(LAST)speechSynthesis.speak(new SpeechSynthesisUtterance(LAST))};
+async function go(mode){const q=$('#inp').value.trim();if(!q&&!IMG)return;$('#inp').value='';const b=$('#chat');b.innerHTML+=`<div class="msg u">${q||'📷 صورة مرفقة'}</div>`;const n=document.createElement('div');n.className='msg a';n.textContent='⏳ جاري التحليل...';b.append(n);b.scrollTop=b.scrollHeight;const im=IMG;IMG='';$('#prev').classList.add('hide');
+const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({msg:q,img:im,email:EM,mode,history:HIST})});const d=await r.json();n.textContent=d.reply;LAST=d.reply;HIST.push({role:'user',content:q},{role:'assistant',content:d.reply});if(mode==='flow'){navigator.clipboard?.writeText(d.reply);window.open('https://labs.google'+'/fx/tools/flow','_blank')}}
+$('#send').onclick=()=>go('chat');$('#patBtn').onclick=()=>go('patent');$('#flowBtn').onclick=()=>go('flow');
+</script></body></html>
