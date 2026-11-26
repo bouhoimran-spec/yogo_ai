@@ -1,0 +1,42 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>yogo&ai</title><style>
+:root{--bg:#040a12;--bg2:#081424;--card:rgba(13,27,46,.88);--line:rgba(245,158,11,.28);--gold:#f59e0b;--txt:#f1f5f9;--dim:#94a3b8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden}
+body{background:radial-gradient(circle at 50% 0%,#0c223d,var(--bg) 75%);color:var(--txt);font:15px/1.6 system-ui,sans-serif}
+button,input,textarea{font:inherit;color:inherit;border:0;background:none;outline:none}.hide{display:none!important}
+#login{position:fixed;inset:0;z-index:50;background:radial-gradient(circle at center,#0d2542,#040a12);display:grid;place-items:center;padding:20px;text-align:center}
+.lbox{max-width:360px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:28px 20px;backdrop-filter:blur(12px)}
+  .logo{font-size:34px;font-weight:900;background:linear-gradient(135deg,#fff,#cbd5e1);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin:0}
+.sub{color:var(--dim);font-size:13px;margin:6px 0 22px}
+.gbtn{width:100%;padding:12px;border-radius:14px;background:linear-gradient(135deg,#d97706,#f59e0b);color:#000;font-weight:800;margin-bottom:10px}
+.vbtn{width:100%;padding:11px;border-radius:14px;border:1px solid var(--line);color:var(--txt);font-size:13px}
+#app{position:fixed;inset:0;display:flex;flex-direction:column}
+#bar{height:54px;display:flex;align-items:center;gap:6px;padding:0 10px;background:rgba(8,20,36,.92);border-bottom:1px solid var(--line)}
+#bar h1{margin:0;font-size:17px;font-weight:900;flex:1;color:#fff}#badge{font-size:11px;padding:3px 8px;border-radius:20px;background:rgba(245,158,11,.15);color:var(--gold)}
+.ic{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;font-size:13px}
+  #chat{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:92%;padding:11px 14px;border-radius:16px;font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.u{align-self:flex-start;background:linear-gradient(135deg,#b45309,#f59e0b);color:#000;font-weight:600}
+.a{align-self:flex-end;background:var(--card);border:1px solid var(--line)}
+.tools{display:flex;gap:6px;padding:6px 10px;background:var(--bg2);border-top:1px solid var(--line);overflow-x:auto}
+.tbtn{padding:5px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:11.5px;color:var(--gold);white-space:nowrap}
+#inbar{padding:8px 9px;background:var(--bg2);display:flex;gap:7px;align-items:flex-end}
+#inp{flex:1;min-height:42px;max-height:110px;padding:10px;border-radius:13px;border:1px solid var(--line);background:var(--card);resize:none}
+#send{width:44px;height:42px;border-radius:13px;background:linear-gradient(135deg,#d97706,#f59e0b);color:#000;font-weight:900}
+#ginp{width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:#040a12;margin-bottom:10px;text-align:center}
+#prev{max-height:60px;border-radius:8px;margin:4px 10px;border:1px solid var(--gold)}
+</style></head><body>
+  <div id="login"><div class="lbox"><h2 class="logo">yogo&ai</h2><p class="sub">مختبرك الذكي للاختراعات والفيزياء</p>
+<input id="ginp" placeholder="أدخل بريد Google لتفعيل المجلس"><button class="gbtn" id="gBtn">دخول الأعضاء والمجلس</button><button class="vbtn" id="vBtn">المتابعة كزائر (مجاني)</button></div></div>
+<div id="app" class="hide"><header id="bar"><h1>yogo&ai</h1><span id="badge">مجاني</span><button class="ic" id="spkBtn" title="قراءة صوتية">🔊</button><button class="ic" id="outBtn">🚪</button></header>
+<main id="chat"></main><img id="prev" class="hide"><div class="tools"><label class="tbtn">📷 صورة<input type="file" id="imgIn" accept="image/*" hidden></label><button class="tbtn" id="patBtn">📜 براءة اختراع</button><button class="tbtn" id="flowBtn">🎬 فيديو Flow</button></div>
+<div id="inbar"><textarea id="inp" rows="1" placeholder="اكتب فكرتك أو سؤالك..."></textarea><button id="send">➤</button></div></div>
+<script>
+const $=s=>document.querySelector(s);let EM='',HIST=[],IMG='',LAST='';
+function start(e){EM=e;$('#login').classList.add('hide');$('#app').classList.remove('hide');$('#badge').textContent=e?'وضع المجلس':'وضع الزائر'}
+$('#gBtn').onclick=()=>{const e=$('#ginp').value.trim();if(e)start(e)};$('#vBtn').onclick=()=>start('');$('#outBtn').onclick=()=>location.reload();
+$('#imgIn').onchange=e=>{const f=e.target.files.item(0);if(!f)return;const r=new FileReader();r.onload=()=>{IMG=r.result.split(',').at(1);$('#prev').src=r.result;$('#prev').classList.remove('hide')};r.readAsDataURL(f)};
+$('#spkBtn').onclick=()=>{if(LAST)speechSynthesis.speak(new SpeechSynthesisUtterance(LAST))};
+async function go(mode){const q=$('#inp').value.trim();if(!q&&!IMG)return;$('#inp').value='';const b=$('#chat');b.innerHTML+=`<div class="msg u">${q||'📷 صورة مرفقة'}</div>`;const n=document.createElement('div');n.className='msg a';n.textContent='⏳ جاري التحليل...';b.append(n);b.scrollTop=b.scrollHeight;const im=IMG;IMG='';$('#prev').classList.add('hide');
+const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({msg:q,img:im,email:EM,mode,history:HIST})});const d=await r.json();n.textContent=d.reply;LAST=d.reply;HIST.push({role:'user',content:q},{role:'assistant',content:d.reply});if(mode==='flow'){navigator.clipboard?.writeText(d.reply);window.open('https://labs.google'+'/fx/tools/flow','_blank')}}
+$('#send').onclick=()=>go('chat');$('#patBtn').onclick=()=>go('patent');$('#flowBtn').onclick=()=>go('flow');
+</script></body></html>
